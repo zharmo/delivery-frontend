@@ -16,6 +16,7 @@ import { getEarnings, getPickups, getPickupHistory } from "@/lib/pickups";
 import { getMyStoreItems } from "@/lib/door";
 import { firstName, greeting, isToday, money, telHref, todayLabel } from "@/lib/format";
 import { Avatar, Button, Card, ErrorState, Label, MiniStat, Page, Pill, Skeleton, StatusPill, TopBar, useToast } from "@/components/ui";
+import { DeliveryPaidTag } from "@/components/trip";
 
 async function loadHome() {
   const [profile, jobs, dash, earnings, pickups, pickupHistory, store] = await Promise.all([
@@ -173,7 +174,9 @@ function HomeBody({
               ) : (
                 <div className="text-right">
                   <div className="text-[14px] font-extrabold text-ink">{j.money.amountToCollect > 0 ? money(j.money.amountToCollect) : "Paid"}</div>
-                  <div className="text-[10px] font-bold text-ink-faint">{j.money.amountToCollect > 0 ? "cash" : "online"}</div>
+                  <div className="text-[10px] font-bold text-ink-faint">
+                    {j.money.amountToCollect > 0 ? (j.money.deliveryPaid ? "cash · delivery paid" : "cash") : "online"}
+                  </div>
                 </div>
               )}
             </Link>
@@ -280,6 +283,11 @@ function CurrentTrip({ job }: { job: Job }) {
         </span>
         {cash > 0 && <span className="text-[22px] font-extrabold">{money(cash)}</span>}
       </div>
+      {job.money.deliveryPaid && cash > 0 && (
+        <div className="mt-2 flex flex-wrap items-center gap-2 text-[11.5px] text-white/80">
+          <DeliveryPaidTag onDark /> Only the products — the delivery fee is paid.
+        </div>
+      )}
       <p className="mt-3 text-[12px] font-bold text-white/80">Next: {step.label}</p>
       <div className="mt-3 flex gap-2.5">
         <Link href={`/jobs/${job.id}`} className="flex min-h-[50px] flex-1 items-center justify-center gap-2 rounded-2xl bg-white text-[14.5px] font-extrabold text-brand">

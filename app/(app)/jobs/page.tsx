@@ -11,6 +11,7 @@ import { useAsync } from "@/lib/driver";
 import { finishedAt, getJobHistory, getLiveJobs, jobStyle, nextStep, type Job } from "@/lib/jobs";
 import { isToday, mapsHref, money, telHref, timeOf } from "@/lib/format";
 import { Button, Card, EmptyState, ErrorState, Page, Pill, Skeleton, StatusPill, TopBar } from "@/components/ui";
+import { DeliveryPaidTag } from "@/components/trip";
 
 async function loadTrips() {
   const [live, history] = await Promise.all([getLiveJobs(), getJobHistory()]);
@@ -126,11 +127,14 @@ function TripCard({ job }: { job: Job }) {
     <div className="overflow-hidden rounded-[22px] bg-white shadow-card">
       <div className={`h-1.5 ${stripe}`} />
       <div className="p-4">
-        {job.isIntercity && (
-          <div className="mb-2.5 flex items-center justify-between">
-            <Pill tone="brand">
-              <MapPin size={11} /> BETWEEN CITIES{job.destinationCity ? ` → ${job.destinationCity}` : ""}
-            </Pill>
+        {(job.isIntercity || job.money.deliveryPaid) && (
+          <div className="mb-2.5 flex flex-wrap items-center gap-2">
+            {job.isIntercity && (
+              <Pill tone="brand">
+                <MapPin size={11} /> BETWEEN CITIES{job.destinationCity ? ` → ${job.destinationCity}` : ""}
+              </Pill>
+            )}
+            {job.money.deliveryPaid && <DeliveryPaidTag />}
           </div>
         )}
         <div className="flex items-center gap-2">

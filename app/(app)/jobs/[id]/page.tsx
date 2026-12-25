@@ -25,7 +25,7 @@ import {
   BackBar, BottomBar, Button, CallNav, Card, CheckRow, ChoiceRow, ErrorState, FullLoader, INPUT, InlineError, Label, Page, Pill, Progress,
   Sheet, StatusPill, useToast,
 } from "@/components/ui";
-import { ItemThumb, itemsLine, MoneyLine, Stepper, stopCash } from "@/components/trip";
+import { DeliveryPaidTag, ItemThumb, itemsLine, MoneyLine, Stepper, stopCash, stopFeeDue } from "@/components/trip";
 
 export default function TripPage() {
   const { id } = useParams<{ id: string }>();
@@ -333,8 +333,10 @@ function MoneyBox({ job }: { job: JobDetail }) {
     );
   }
   const live = job.stops.filter((s) => s.status === "COLLECTED");
-  const products = live.reduce((t, s) => t + (stopCash(s) ? s.money.productTotal : 0), 0);
-  const fee = live.reduce((t, s) => t + (stopCash(s) ? s.money.deliveryFee : 0), 0);
+  const fee = live.reduce((t, s) => t + (stopCash(s) ? stopFeeDue(s) : 0), 0);
+  // the products' share of the cash (after any promo), so the two parts add up
+  const products = Math.max(0, cash - fee);
+  const feePaid = !!job.money.deliveryPaid;
   return (
     <div className="rounded-[22px] bg-accent-light p-4">
       <div className="flex items-center justify-between">
@@ -344,9 +346,21 @@ function MoneyBox({ job }: { job: JobDetail }) {
         <span className="rounded-lg bg-accent-soft px-2 py-0.5 text-[10.5px] font-extrabold text-accent-deep">CASH</span>
       </div>
       <div className="mt-1 text-[34px] font-extrabold leading-tight text-accent-deep">{money(cash)}</div>
-      <p className="text-[12px] text-accent-deep/80">
-        Products {money(products)} + delivery fee {money(fee)}
-      </p>
+      {feePaid ? (
+        <div className="mt-1 flex flex-wrap items-center gap-2">
+          <p className="text-[12px] text-accent-deep/80">Products only {money(cash)}</p>
+          <DeliveryPaidTag />
+        </div>
+      ) : (
+        <p className="text-[12px] text-accent-deep/80">
+          Products {money(products)} + delivery fee {money(fee)}
+        </p>
+      )}
+      {feePaid && (
+        <p className="mt-1.5 text-[11.5px] font-semibold text-accent-deep/80">
+          The customer paid the {money(job.money.deliveryPrepaid ?? 0)} delivery fee by Zaad / eDahab. Don&apos;t take it again.
+        </p>
+      )}
     </div>
   );
 }
@@ -566,8 +580,10 @@ function FailedView({ job, onChange, onReturn, toast }: ViewProps & { onReturn: 
                   <p className="truncate text-[11px] text-ink-muted">{s.orderNumber}</p>
                 </div>
                 <div className="text-right">
-                  <p className="text-[14px] font-extrabold text-ink">{money(s.money.total)}</p>
-                  <p className="text-[10px] font-bold text-ink-faint">{stopCash(s) ? "CASH" : "PAID"}</p>
+                  <p className="text-[14px] font-extrabold text-ink">{money(stopCash(s) || s.money.total)}</p>
+                  <p className="text-[10px] font-bold text-ink-faint">
+                    {stopCash(s) ? (s.money.deliveryPaid ? "CASH · DELIVERY PAID" : "CASH") : "PAID"}
+                  </p>
                 </div>
               </div>
             ))}

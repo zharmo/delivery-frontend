@@ -497,6 +497,16 @@ function MoneyStep({ job, body, onBack, onDone }: { job: JobDetail; body: () => 
           <p className="mt-1 text-[12.5px] text-ink-muted">These numbers come from the office system. Don&apos;t accept a different amount.</p>
         </div>
 
+        {(preview.deliveryPaid ?? 0) > 0 && cash > 0 && (
+          <div className="flex items-start gap-3 rounded-[22px] bg-brand-mint p-3.5">
+            <CheckCircle2 size={20} className="mt-0.5 shrink-0 text-brand" />
+            <p className="text-[12.5px] font-semibold text-brand">
+              Delivery paid ✓ — the customer paid the {money(preview.deliveryPaid ?? 0)} delivery fee by Zaad / eDahab. Take only the
+              amount below.
+            </p>
+          </div>
+        )}
+
         {preview.feeQuestion && (
           <Card>
             <p className="text-[14px] font-extrabold text-ink">Did the customer pay the {money(preview.feeQuestion.amount)} delivery fee?</p>
@@ -519,7 +529,10 @@ function MoneyStep({ job, body, onBack, onDone }: { job: JobDetail; body: () => 
             <div className="mt-2 flex flex-col gap-1.5 rounded-2xl bg-white/80 p-3 text-[12.5px]">
               {preview.shops.filter((s) => s.cash > 0).map((s) => (
                 <div key={s.orderId} className="flex items-center justify-between gap-2">
-                  <span className="min-w-0 break-words text-ink-soft">{s.shopName}{s.deliveryFee > 0 ? " (with delivery)" : ""}</span>
+                  <span className="min-w-0 break-words text-ink-soft">
+                    {s.shopName}
+                    {s.deliveryPaid ? " (delivery already paid)" : s.deliveryFee > 0 ? " (with delivery)" : ""}
+                  </span>
                   <span className="shrink-0 font-extrabold text-ink">{money(s.cash)}</span>
                 </div>
               ))}
@@ -531,7 +544,11 @@ function MoneyStep({ job, body, onBack, onDone }: { job: JobDetail; body: () => 
             <div>
               <p className="text-[16px] font-extrabold text-brand">Take no money</p>
               <p className="mt-0.5 text-[12.5px] text-brand-tint">
-                {preview.allShopFault ? "Everything was the shop's mistake — the customer pays nothing." : "Paid online already. Don't accept any cash."}
+                {preview.allShopFault
+                  ? "Everything was the shop's mistake — the customer pays nothing."
+                  : (preview.deliveryPaid ?? 0) > 0
+                    ? "The delivery fee was paid online already. Don't accept any cash."
+                    : "Paid online already. Don't accept any cash."}
               </p>
             </div>
           </div>

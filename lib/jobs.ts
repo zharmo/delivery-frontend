@@ -64,6 +64,10 @@ export interface JobStop {
     commission: number;
     isCod: boolean;
     isPaid: boolean;
+    /** The customer already paid this delivery fee by Zaad / eDahab — don't collect it. */
+    deliveryPaid?: boolean;
+    /** Cash to take for this shop's part (total minus a delivery fee paid in advance). */
+    cash?: number;
   };
   items: JobItem[];
 }
@@ -93,6 +97,9 @@ export interface Job {
     orderTotal: number;
     /** What to take at the door. Refused shops are already out of this. */
     amountToCollect: number;
+    /** Delivery fee the customer already paid by Zaad / eDahab (0 = none). Never collect it. */
+    deliveryPrepaid?: number;
+    deliveryPaid?: boolean;
     commission: number;
     isCod: boolean;
     isPaid: boolean;

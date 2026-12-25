@@ -51,6 +51,8 @@ export interface DoorPreview {
   allShopFault: boolean;
   cashToCollect: number;
   feeQuestion: { amount: number } | null;
+  /** Delivery fee already paid by Zaad / eDahab — not part of the cash. */
+  deliveryPaid?: number;
   refundToCustomer: number;
   heldForCorrectItem: number;
   goodsToStore: number;
@@ -61,6 +63,8 @@ export interface DoorPreview {
     shopName: string;
     isCod: boolean;
     paidOnline: boolean;
+    /** This shop's delivery fee was paid in advance. */
+    deliveryPaid?: boolean;
     remedy: "replacement" | "refund";
     canReplace: boolean;
     taken: number;

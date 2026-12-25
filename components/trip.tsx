@@ -61,10 +61,24 @@ export function itemsLine(stop: JobStop) {
   return `${stop.itemCount} item${stop.itemCount === 1 ? "" : "s"}${names.length ? ` · ${names.join(", ")}` : ""}`;
 }
 
-/** The cash this shop's part adds at the door (0 when paid online). */
-export const stopCash = (s: JobStop) => (s.money.isCod && !s.money.isPaid ? s.money.total : 0);
-/** The delivery fee the customer still owes for this shop's part (cash orders only). */
-export const stopFeeDue = (s: JobStop) => (s.money.isCod && !s.money.isPaid ? s.money.deliveryFee : 0);
+/** The cash this shop's part adds at the door (0 when paid online; without a delivery fee paid in advance). */
+export const stopCash = (s: JobStop) => (s.money.isCod && !s.money.isPaid ? s.money.cash ?? s.money.total : 0);
+/** The delivery fee the customer still owes for this shop's part (cash orders only, not paid in advance). */
+export const stopFeeDue = (s: JobStop) =>
+  s.money.isCod && !s.money.isPaid && !s.money.deliveryPaid ? s.money.deliveryFee : 0;
+
+/** "Delivery paid ✓" — the customer paid the delivery fee by Zaad / eDahab. */
+export function DeliveryPaidTag({ onDark = false }: { onDark?: boolean }) {
+  return (
+    <span
+      className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-[10.5px] font-extrabold ${
+        onDark ? "bg-white/15 text-white" : "bg-brand-mint text-brand"
+      }`}
+    >
+      ✓ Delivery paid
+    </span>
+  );
+}
 
 /** One line in a money breakdown. */
 export function MoneyLine({ label, value, strike, bold }: { label: React.ReactNode; value: number; strike?: boolean; bold?: boolean }) {
