@@ -20,6 +20,7 @@
 // to the Bakhaar store, not straight back to the shops.
 "use client";
 
+import { shrinkPhoto } from "@/lib/shrinkPhoto";
 import { apiFetch, API_BASE, ApiError, getCsrf } from "@/lib/api";
 
 /* ── shapes ─────────────────────────────────────────────────────────── */
@@ -179,32 +180,21 @@ export interface JobDashboard {
 
 /* ── labels ─────────────────────────────────────────────────────────── */
 
-export const JOB_STATUS_STYLE: Record<string, { label: string; bg: string; fg: string }> = {
-  WAITING_SHOPS: { label: "Shops still packing", bg: "#F0F1F6", fg: "#6B7280" },
-  UNASSIGNED: { label: "Waiting for a driver", bg: "#F0F1F6", fg: "#6B7280" },
-  ASSIGNED: { label: "Collect shops", bg: "#F1EDFD", fg: "#5638C4" },
-  ON_THE_WAY: { label: "On the way", bg: "#FFF1E0", fg: "#D9540F" },
-  DELIVERED: { label: "Delivered", bg: "#EAF7EE", fg: "#2C6B44" },
-  FAILED: { label: "Failed", bg: "#FDEAEA", fg: "#C4362A" },
-  CANCELLED: { label: "Refused", bg: "#FDEAEA", fg: "#C4362A" },
-  RETURNED: { label: "Returned", bg: "#F0F1F6", fg: "#6B7280" },
-};
+type Tone = "brand" | "accent" | "danger" | "muted";
 
-export const STOP_STATUS_STYLE: Record<string, { label: string; bg: string; fg: string }> = {
-  WAITING: { label: "Not ready", bg: "#FFF1E0", fg: "#D9540F" },
-  READY: { label: "Ready to collect", bg: "#EAF7EE", fg: "#2C6B44" },
-  COLLECTED: { label: "In your bag", bg: "#EEF0FA", fg: "#5B5FA0" },
-  DELIVERED: { label: "Handed over", bg: "#EAF7EE", fg: "#2C6B44" },
-  REFUSED: { label: "Refused", bg: "#FDEAEA", fg: "#C4362A" },
-  MOVED: { label: "Moved to another trip", bg: "#F0F1F6", fg: "#6B7280" },
+export const JOB_STATUS_STYLE: Record<string, { label: string; tone: Tone }> = {
+  WAITING_SHOPS: { label: "Shops are packing", tone: "muted" },
+  UNASSIGNED: { label: "No driver yet", tone: "muted" },
+  ASSIGNED: { label: "Collect", tone: "accent" },
+  ON_THE_WAY: { label: "On the way", tone: "brand" },
+  DELIVERED: { label: "Delivered", tone: "brand" },
+  FAILED: { label: "Not delivered", tone: "danger" },
+  CANCELLED: { label: "Refused", tone: "danger" },
+  RETURNED: { label: "Went back", tone: "muted" },
 };
 
 export function jobStyle(status: string) {
-  return JOB_STATUS_STYLE[status] ?? { label: status, bg: "#F0F1F6", fg: "#6B7280" };
-}
-
-export function stopStyle(status: string) {
-  return STOP_STATUS_STYLE[status] ?? { label: status, bg: "#F0F1F6", fg: "#6B7280" };
+  return JOB_STATUS_STYLE[status] ?? { label: status, tone: "muted" as Tone };
 }
 
 /** Why a trip couldn't be delivered this time. The backend accepts exactly these. */
@@ -248,33 +238,22 @@ export async function getLiveJobs() {
 }
 
 /**
- * What the driver does next on this trip — the one line every card shows.
- * tone picks the colour: brand (go), accent (cash / waiting), danger (go back).
+ * What the driver does next on this trip: the big words on every card.
  */
-export function nextStep(job: Job): { label: string; tone: "brand" | "accent" | "danger" | "violet" | "muted" } {
+export function nextStep(job: Job): { label: string } {
   switch (job.status) {
     case "ASSIGNED": {
       const left = job.progress.shopCount - job.progress.collectedCount;
-      return left > 0
-        ? { label: `Collect ${left} more shop${left === 1 ? "" : "s"}`, tone: "violet" }
-        : { label: "Everything collected — set off", tone: "brand" };
+      return { label: left > 0 ? `Collect from ${left} shop${left === 1 ? "" : "s"}` : "You have everything, go" };
     }
     case "ON_THE_WAY":
-      return { label: "Go to the customer", tone: "brand" };
+      return { label: "Go to the customer" };
     case "FAILED":
-      return job.mustReturn
-        ? { label: "No tries left — return to shops", tone: "danger" }
-        : { label: "Try again or return to shops", tone: "accent" };
+      return { label: job.mustReturn ? "Take it back to the shops" : "Try again later" };
     case "CANCELLED":
-      return job.door
-        ? { label: job.door.goodsWithDriver > 0 ? "Refused — take items to the Bakhaar store" : "Refused — recorded", tone: job.door.goodsWithDriver > 0 ? "danger" : "muted" }
-        : { label: "Refused — return to shops", tone: "danger" };
-    case "DELIVERED":
-      return { label: "Delivered", tone: "brand" };
-    case "RETURNED":
-      return { label: "Returned to the shops", tone: "muted" };
+      return { label: job.door ? (job.door.goodsWithDriver > 0 ? "Take it to the Bakhaar store" : "Refused, all is written down") : "Take it back to the shops" };
     default:
-      return { label: job.statusLabel, tone: "muted" };
+      return { label: jobStyle(job.status).label };
   }
 }
 
@@ -354,7 +333,8 @@ export const failJob = (jobId: string, body: { reason: string; notes?: string })
 /** A photo of the parcel at the door. Returns "/uploads/proofs/<file>". */
 export async function uploadProofPhoto(file: File): Promise<string> {
   const form = new FormData();
-  form.append("image", file);
+  // Phone photos are 5 to 12 MB: smaller goes faster, and the server takes 8 MB at most.
+  form.append("image", await shrinkPhoto(file));
   // The sign-in is an HttpOnly cookie; a change must also carry the CSRF number.
   const send = async (csrf: string | null) =>
     fetch(`${API_BASE}/delivery/ops/uploads/proof`, {
@@ -363,7 +343,12 @@ export async function uploadProofPhoto(file: File): Promise<string> {
       headers: csrf ? { "X-CSRF-Token": csrf } : {},
       body: form,
     });
-  let res = await send(await getCsrf());
+  let res: Response;
+  try {
+    res = await send(await getCsrf());
+  } catch {
+    throw new ApiError("The photo wasn't sent. Check your internet and try again.", 0);
+  }
   if (res.status === 403 && res.headers.get("X-CSRF") === "failed") {
     const fresh = await getCsrf(true);
     if (fresh) res = await send(fresh);

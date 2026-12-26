@@ -1,100 +1,36 @@
-// app/(app)/notifications/page.tsx — what happened to you, newest first.
-// Built from real events (trips given or taken back, office changes,
-// return pickups, pay, cash received). Opening this page marks them read.
+// app/(app)/notifications/page.tsx — news from the office, newest first.
+// Opening this page marks everything as seen.
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
-import { Banknote, Bell, Bike, Building2, ChevronRight, RotateCcw, Send, Settings, Undo2 } from "lucide-react";
-import { getNotifications, lastSeen, markSeen, readPrefs, PREF_KINDS, useAsync, type DriverNotification } from "@/lib/driver";
-import { ago, dayHeading, dayKey, toDate } from "@/lib/format";
+import { useEffect, useState } from "react";
+import { ChevronRight, Settings } from "lucide-react";
+import { getNotifications, lastSeen, markSeen, useAsync } from "@/lib/driver";
+import { useLiveRefresh, wanted } from "@/lib/live";
+import { ago, toDate } from "@/lib/format";
 import { BackBar, EmptyState, ErrorState, Page, Skeleton } from "@/components/ui";
 
-const KIND: Record<string, { icon: React.ElementType; cls: string }> = {
-  trip: { icon: Bike, cls: "bg-brand-light text-brand" },
-  taken: { icon: Undo2, cls: "bg-surface-sunken text-ink-soft" },
-  office: { icon: Building2, cls: "bg-accent-light text-accent-tint" },
-  pickup: { icon: RotateCcw, cls: "bg-violet-light text-violet" },
-  paid: { icon: Send, cls: "bg-violet-light text-violet" },
-  cash: { icon: Banknote, cls: "bg-accent-light text-accent-tint" },
-};
-
 export default function NotificationsPage() {
-  const { data, loading, error, reload } = useAsync(getNotifications, []);
-  const [seenBefore, setSeenBefore] = useState<number>(0);
-
-  useEffect(() => {
-    setSeenBefore(lastSeen());
-  }, []);
+  const { data, error, reload, refresh } = useAsync(getNotifications, []);
+  useLiveRefresh(refresh);
+  const [before] = useState(() => (typeof window === "undefined" ? 0 : lastSeen()));
   useEffect(() => {
     if (data) markSeen();
   }, [data]);
-
-  const groups = useMemo(() => {
-    const prefs = readPrefs();
-    const list = (data ?? []).filter((n) => {
-      const k = PREF_KINDS[n.kind];
-      return !k || prefs[k];
-    });
-    const map = new Map<string, DriverNotification[]>();
-    for (const n of list) {
-      const d = toDate(n.at);
-      const k = d ? dayKey(d) : "earlier";
-      map.set(k, [...(map.get(k) ?? []), n]);
-    }
-    return Array.from(map.entries());
-  }, [data]);
-
+  const list = (data ?? []).filter(wanted);
   return (
     <>
-      <BackBar
-        title="Notifications"
-        right={
-          <Link href="/profile/notifications" aria-label="Notification settings" className="flex h-10 w-10 items-center justify-center rounded-full text-ink-soft active:bg-white">
-            <Settings size={19} />
-          </Link>
-        }
-      />
+      <BackBar title="News" right={<Link href="/profile/notifications" aria-label="Sound and news" className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-surface-sunken"><Settings size={21} /></Link>} />
       <Page bottom="none">
-        {loading && !data ? (
-          <Skeleton rows={4} height={76} />
-        ) : error && !data ? (
-          <ErrorState message={error} onRetry={reload} />
-        ) : groups.length === 0 ? (
-          <EmptyState icon={Bell} title="No notifications" text="New trips, office changes, return pickups and payments show here." />
-        ) : (
-          groups.map(([key, list]) => (
-            <div key={key} className="flex flex-col gap-2">
-              <p className="px-1 text-[11px] font-extrabold uppercase tracking-[0.08em] text-ink-muted">{key === "earlier" ? "Earlier" : dayHeading(key)}</p>
-              <div className="overflow-hidden rounded-[22px] bg-white shadow-card">
-                {list.map((n, i) => {
-                  const k = KIND[n.kind] ?? KIND.office;
-                  const unread = (toDate(n.at)?.getTime() ?? 0) > seenBefore;
-                  const inner = (
-                    <div className={`flex items-start gap-3 px-4 py-3.5 ${i ? "border-t border-line" : ""} ${unread ? "bg-brand-light/30" : ""}`}>
-                      <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${k.cls}`}>
-                        <k.icon size={18} />
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <p className="text-[13.5px] font-extrabold leading-snug text-ink">{n.title}</p>
-                        {n.body && <p className="mt-0.5 line-clamp-2 text-[12px] leading-snug text-ink-muted">{n.body}</p>}
-                        <p className="mt-1 text-[11px] font-semibold text-ink-faint">{ago(n.at)}</p>
-                      </div>
-                      {unread && <span className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full bg-accent" />}
-                      {n.link && !unread && <ChevronRight size={16} className="mt-2 shrink-0 text-ink-faint" />}
-                    </div>
-                  );
-                  return n.link ? (
-                    <Link key={n.id} href={n.link}>
-                      {inner}
-                    </Link>
-                  ) : (
-                    <div key={n.id}>{inner}</div>
-                  );
-                })}
-              </div>
-            </div>
-          ))
+        {error && !data ? <ErrorState message={error} onRetry={reload} /> : !data ? <Skeleton rows={5} height={80} /> : list.length === 0 ? <EmptyState title="No news" text="New trips, returns and money are here." /> : (
+          <ul className="space-y-2.5">
+            {list.map((n) => {
+              const fresh = (toDate(n.at)?.getTime() ?? 0) > before;
+              const cls = `flex items-center justify-between gap-3 rounded-[22px] p-[18px] ${fresh ? "bg-accent-light" : "bg-surface-sunken"}`;
+              const body = <><span className="min-w-0"><b className="block break-words text-[18px] font-extrabold leading-snug">{n.title}</b>{n.body && <span className="mt-0.5 block break-words text-[16px] leading-snug text-ink-soft">{n.body}</span>}<span className="mt-1 block text-[15px] text-ink-muted">{fresh ? "New, " : ""}{ago(n.at)}</span></span>{n.link && <ChevronRight size={22} className="shrink-0" />}</>;
+              return <li key={n.id}>{n.link ? <Link href={n.link} className={cls}>{body}</Link> : <div className={cls}>{body}</div>}</li>;
+            })}
+          </ul>
         )}
       </Page>
     </>

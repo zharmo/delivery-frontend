@@ -1,64 +1,77 @@
 // components/AppShell.tsx
 //
-// The signed-in frame: checks there is a session, and shows the five-tab
-// bottom bar (Home · Trips · Pickups · Money · Profile) on the main tabs.
-// Detail screens (a trip, a pickup, a receipt…) hide the bar so their own
-// big action button sits at the bottom instead.
+// The signed-in frame: checks there is a sign-in, listens for news from the
+// office on every screen, and shows the five tabs. Detail screens hide the
+// tabs, so their own big button is at the bottom.
 "use client";
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { ClipboardList, Home, RotateCcw, User, Wallet } from "lucide-react";
+import { ArrowRight, ClipboardList, Home, RotateCcw, User, Wallet, X } from "lucide-react";
 import { getToken } from "@/lib/api";
+import type { DriverNotification } from "@/lib/driver";
+import { ring, useOfficeNews } from "@/lib/live";
 import { FullLoader } from "./ui";
 
 const TABS = [
   { href: "/dashboard", label: "Home", icon: Home },
   { href: "/jobs", label: "Trips", icon: ClipboardList },
-  { href: "/pickups", label: "Pickups", icon: RotateCcw },
+  { href: "/pickups", label: "Returns", icon: RotateCcw },
   { href: "/earnings", label: "Money", icon: Wallet },
-  { href: "/profile", label: "Profile", icon: User },
+  { href: "/profile", label: "Me", icon: User },
 ];
-
-/** The main tabs — the only screens with the bottom bar. */
-const TAB_ROOTS = ["/dashboard", "/jobs", "/pickups", "/earnings", "/profile", "/history", "/support"];
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() ?? "/dashboard";
   const router = useRouter();
   const [ready, setReady] = useState(false);
+  const [news, setNews] = useState<DriverNotification | null>(null);
 
-  // No token, no app. Checked here because the token lives in localStorage.
   useEffect(() => {
-    if (!getToken()) {
-      router.replace("/login");
-      return;
-    }
-    setReady(true);
+    if (getToken()) setReady(true);
+    else router.replace("/login");
   }, [router]);
+
+  useOfficeNews(ready, (n) => {
+    ring();
+    setNews(n);
+  });
+
+  // The message goes away when the driver opens it, or after half a minute.
+  useEffect(() => {
+    if (!news) return;
+    if (news.link === pathname) return setNews(null);
+    const t = setTimeout(() => setNews(null), 30_000);
+    return () => clearTimeout(t);
+  }, [news, pathname]);
 
   if (!ready) return <FullLoader />;
 
-  const showNav = TAB_ROOTS.includes(pathname);
-  const isActive = (href: string) => pathname === href || pathname.startsWith(`${href}/`) || (href === "/profile" && (pathname === "/history" || pathname === "/support"));
-
   return (
     <>
+      {news && (
+        <div role="alert" className="fixed left-1/2 top-0 z-[70] w-full max-w-[560px] -translate-x-1/2 p-3">
+          <div className="flex items-center gap-3 rounded-[24px] bg-accent p-3 pl-5 text-ink">
+            <div className="min-w-0 flex-1">
+              <b className="block break-words text-[20px] font-extrabold leading-tight tracking-[-0.03em]">{news.title}</b>
+              {news.body && <span className="mt-0.5 block break-words text-[15px] font-semibold leading-snug">{news.body}</span>}
+            </div>
+            {news.link && <Link href={news.link} onClick={() => setNews(null)} aria-label="Open" className="flex h-[54px] w-[54px] shrink-0 items-center justify-center rounded-full bg-brand text-white"><ArrowRight size={24} /></Link>}
+            <button type="button" onClick={() => setNews(null)} aria-label="Close" className="flex h-11 w-9 shrink-0 items-center justify-center"><X size={21} /></button>
+          </div>
+        </div>
+      )}
+      {/* room for the message, so it doesn't cover the top of the screen */}
+      {news && <div className="h-[92px]" />}
       {children}
-      {showNav && (
-        <nav className="pb-safe fixed bottom-0 left-1/2 z-40 grid w-full max-w-[480px] -translate-x-1/2 grid-cols-5 gap-1 border-t border-line bg-white/95 px-2 pt-2 backdrop-blur">
+      {TABS.some((t) => t.href === pathname) && (
+        <nav aria-label="Main" className="pb-safe fixed bottom-0 left-1/2 z-40 grid w-full max-w-[560px] -translate-x-1/2 grid-cols-5 border-t-2 border-line-soft bg-white px-1 pt-2">
           {TABS.map((t) => {
-            const on = isActive(t.href);
+            const on = pathname === t.href;
             return (
-              <Link
-                key={t.href}
-                href={t.href}
-                className={`flex flex-col items-center gap-0.5 rounded-2xl py-1.5 text-[10.5px] font-bold transition-colors ${
-                  on ? "bg-brand-light text-brand" : "text-ink-muted"
-                }`}
-              >
-                <t.icon size={20} strokeWidth={on ? 2.4 : 2} />
+              <Link key={t.href} href={t.href} aria-current={on ? "page" : undefined} className="flex min-h-[56px] flex-col items-center gap-1 text-[14px] font-bold">
+                <span className={`flex h-9 w-[54px] items-center justify-center rounded-full ${on ? "bg-brand-light" : ""}`}><t.icon size={22} strokeWidth={on ? 2.5 : 2} /></span>
                 {t.label}
               </Link>
             );

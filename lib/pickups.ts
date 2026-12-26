@@ -39,14 +39,6 @@ export interface PickupDetail extends Pickup {
   items: { id: string; name: string; variant: string | null; imageUrl: string | null; quantity: number }[];
 }
 
-export const PICKUP_STYLE: Record<string, { label: string; bg: string; fg: string }> = {
-  ASSIGNED: { label: "Go to customer", bg: "#F1EDFD", fg: "#5638C4" },
-  PICKED_UP: { label: "Take to shop", bg: "#EEF0FA", fg: "#3F51B5" },
-  FAILED: { label: "Try again", bg: "#FDEAEA", fg: "#C4362A" },
-  DELIVERED: { label: "Done", bg: "#EAF7EE", fg: "#2C6B44" },
-  CANCELLED: { label: "Cancelled", bg: "#F0F1F6", fg: "#6B7280" },
-  UNASSIGNED: { label: "Waiting", bg: "#F0F1F6", fg: "#6B7280" },
-};
 
 export const PICKUP_FAIL_REASONS = [
   "Customer not available",

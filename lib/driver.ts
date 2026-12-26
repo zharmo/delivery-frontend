@@ -5,7 +5,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { apiFetch, setToken, clearToken, clearPaused, ApiError } from "./api";
+import { apiFetch, setToken, clearToken, clearPaused, serverLogout, ApiError } from "./api";
 
 /* ── types ──────────────────────────────────────────────────────────── */
 
@@ -50,9 +50,9 @@ export const VEHICLES: { value: string; label: string; hint: string }[] = [
 ];
 
 export const DUTY: Record<DutyStatus, { label: string; help: string }> = {
-  ACTIVE: { label: "Online", help: "The office can give you trips." },
-  BUSY: { label: "Busy", help: "You're working — no new trips for now." },
-  OFFLINE: { label: "Offline", help: "You're off duty — no trips." },
+  ACTIVE: { label: "Working", help: "The office can give you trips." },
+  BUSY: { label: "Busy", help: "You finish what you have. No new trips now." },
+  OFFLINE: { label: "Off", help: "You get no trips." },
 };
 
 /* ── auth ───────────────────────────────────────────────────────────── */
@@ -74,7 +74,9 @@ export async function login(email: string, password: string): Promise<Session> {
   return data;
 }
 
-export function logout() {
+export async function logout() {
+  // The server first (at most 4 seconds), so the sign-in is really over.
+  await Promise.race([serverLogout(), new Promise((r) => setTimeout(r, 4000))]);
   clearToken();
   try {
     window.localStorage.removeItem(USER_KEY);
@@ -119,7 +121,8 @@ export const changePassword = async (currentPassword: string, newPassword: strin
 
 /* ── notifications ──────────────────────────────────────────────────── */
 
-export const getNotifications = () => apiFetch<DriverNotification[]>("/delivery/ops/notifications");
+export const getNotifications = async () =>
+  (await apiFetch<DriverNotification[]>("/delivery/ops/notifications")).map((n) => (/^Assigned to /.test(n.body ?? "") ? { ...n, body: "The office gave it to you." } : n));
 
 const SEEN_KEY = "bakhaar_delivery_notif_seen";
 
@@ -221,4 +224,4 @@ export function useAsync<T>(loader: () => Promise<T>, deps: unknown[] = []) {
   return { data, loading, error, reload: run, refresh, setData };
 }
 
-export const errorText = (e: unknown) => (e instanceof ApiError ? e.message : "Something went wrong — try again");
+export const errorText = (e: unknown) => (e instanceof ApiError ? e.message : "Something went wrong. Try again.");

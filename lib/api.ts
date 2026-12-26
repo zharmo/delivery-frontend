@@ -52,11 +52,12 @@ export async function getCsrf(forceNew = false): Promise<string | null> {
   }
 }
 
-/** Tell the server to clear the sign-in cookie. Best effort. */
-export function serverLogout() {
-  void fetch(`${API_BASE}/auth/logout`, {
+/** Tell the server to clear the sign-in cookie. Finishes even when the page changes right after. */
+export async function serverLogout(): Promise<void> {
+  await fetch(`${API_BASE}/auth/logout`, {
     method: "POST",
     credentials: "include",
+    keepalive: true,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ role: "delivery" }),
   }).catch(() => undefined);
@@ -80,7 +81,7 @@ export function setToken(_token: string) {
 }
 
 export function clearToken() {
-  serverLogout();
+  void serverLogout();
   try {
     window.localStorage.removeItem(TOKEN_KEY);
   } catch {
@@ -148,17 +149,10 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
       if (fresh) res = await send(fresh);
     }
   } catch {
-    // fetch() throws for a dead network AND for a CORS block — the browser
-    // deliberately won't tell them apart. Saying only "check your internet"
-    // sends someone hunting a wifi problem when the real cause is the
-    // backend not allowing this app's origin, so name both.
-    throw new ApiError(
-      `Could not reach the Bakhaar server at ${API_BASE}. Check that the backend is running, ` +
-        `and that it allows requests from this app (CORS_ORIGIN must include ${
-          typeof window !== "undefined" ? window.location.origin : "http://localhost:3001"
-        }).`,
-      0
-    );
+    // The browser doesn't say why (no internet, or the server doesn't allow this
+    // address in CORS_ORIGIN). The driver gets plain words, a developer the rest.
+    console.warn(`Bakhaar: no answer from ${API_BASE}. Is the backend running, and is ${typeof window === "undefined" ? "" : window.location.origin} in CORS_ORIGIN?`);
+    throw new ApiError("No connection. Check your internet and try again.", 0);
   }
 
   let body: { success?: boolean; data?: T; message?: string } = {};
