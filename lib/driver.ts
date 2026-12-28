@@ -5,6 +5,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { T } from "./lang";
 import { apiFetch, setToken, clearToken, clearPaused, serverLogout, ApiError } from "./api";
 
 /* ── types ──────────────────────────────────────────────────────────── */
@@ -42,18 +43,12 @@ export interface DriverNotification {
   link: string | null;
 }
 
-export const VEHICLES: { value: string; label: string; hint: string }[] = [
-  { value: "motorbike", label: "Motorbike", hint: "Most trips" },
-  { value: "car", label: "Car / Van", hint: "Big and heavy items" },
-  { value: "bicycle", label: "Bicycle", hint: "Small parcels, short trips" },
-  { value: "on foot", label: "On foot", hint: "Market area only" },
+export const VEHICLES: { value: string; label: string }[] = [
+  { value: "motorbike", label: "Motorbike" },
+  { value: "car", label: "Car" },
+  { value: "bicycle", label: "Bicycle" },
+  { value: "on foot", label: "On foot" },
 ];
-
-export const DUTY: Record<DutyStatus, { label: string; help: string }> = {
-  ACTIVE: { label: "Working", help: "The office can give you trips." },
-  BUSY: { label: "Busy", help: "You finish what you have. No new trips now." },
-  OFFLINE: { label: "Off", help: "You get no trips." },
-};
 
 /* ── auth ───────────────────────────────────────────────────────────── */
 
@@ -121,8 +116,27 @@ export const changePassword = async (currentPassword: string, newPassword: strin
 
 /* ── notifications ──────────────────────────────────────────────────── */
 
-export const getNotifications = async () =>
-  (await apiFetch<DriverNotification[]>("/delivery/ops/notifications")).map((n) => (/^Assigned to /.test(n.body ?? "") ? { ...n, body: "The office gave it to you." } : n));
+export const getNotifications = () => apiFetch<DriverNotification[]>("/delivery/ops/notifications");
+
+/** The news in the driver's language: the server writes short English lines. */
+export function newsText(n: DriverNotification): { title: string; body: string } {
+  const number = n.title.match(/[A-Z]{2,4}-\d+/)?.[0] ?? "";
+  const amount = n.title.match(/\$[\d.,]+/)?.[0] ?? "";
+  switch (n.kind) {
+    case "trip":
+      return { title: T("New trip"), body: number };
+    case "taken":
+      return { title: T("The office took a trip back"), body: number };
+    case "pickup":
+      return { title: T("New return to collect"), body: number };
+    case "paid":
+      return { title: T("You were paid {money}", { money: amount }), body: n.body ?? "" };
+    case "cash":
+      return { title: T("The office took {money} from you", { money: amount }), body: n.body ?? "" };
+    default:
+      return { title: T("Something changed"), body: [number, n.body].filter(Boolean).join(", ") };
+  }
+}
 
 const SEEN_KEY = "bakhaar_delivery_notif_seen";
 

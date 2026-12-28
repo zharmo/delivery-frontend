@@ -40,13 +40,14 @@ export interface PickupDetail extends Pickup {
 }
 
 
+/** value = what the office reads, label = what the driver reads. */
 export const PICKUP_FAIL_REASONS = [
-  "Customer not available",
-  "Phone not answering",
-  "Wrong address",
-  "Customer doesn't want to return it now",
-  "Item not ready / missing parts",
-  "Other",
+  { value: "Customer not available", label: "Nobody is there" },
+  { value: "Phone not answering", label: "The phone is off" },
+  { value: "Wrong address", label: "I can't find the place" },
+  { value: "Customer doesn't want to return it now", label: "They want to keep it now" },
+  { value: "Item not ready / missing parts", label: "The item is not ready" },
+  { value: "Other", label: "Something else" },
 ];
 
 export const getPickups = () => apiFetch<Pickup[]>("/delivery/returns");
@@ -105,4 +106,3 @@ export interface Handover {
 }
 export const getHandover = (id: string) => apiFetch<Handover>(`/delivery/ops/handovers/${id}`);
 
-export { dateTime as when } from "@/lib/format";

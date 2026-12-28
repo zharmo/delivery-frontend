@@ -164,67 +164,17 @@ export interface JobDetail extends Job {
   }[];
 }
 
-export interface JobDashboard {
-  today: {
-    assigned: number;
-    onTheWay: number;
-    delivered: number;
-    failed: number;
-    cancelled: number;
-    returned: number;
-  };
-  jobs: Job[];
-  activeJob: Job | null;
-  activeCount: number;
-}
-
 /* ── labels ─────────────────────────────────────────────────────────── */
 
-type Tone = "brand" | "accent" | "danger" | "muted";
-
-export const JOB_STATUS_STYLE: Record<string, { label: string; tone: Tone }> = {
-  WAITING_SHOPS: { label: "Shops are packing", tone: "muted" },
-  UNASSIGNED: { label: "No driver yet", tone: "muted" },
-  ASSIGNED: { label: "Collect", tone: "accent" },
-  ON_THE_WAY: { label: "On the way", tone: "brand" },
-  DELIVERED: { label: "Delivered", tone: "brand" },
-  FAILED: { label: "Not delivered", tone: "danger" },
-  CANCELLED: { label: "Refused", tone: "danger" },
-  RETURNED: { label: "Went back", tone: "muted" },
-};
-
-export function jobStyle(status: string) {
-  return JOB_STATUS_STYLE[status] ?? { label: status, tone: "muted" as Tone };
-}
-
 /** Why a trip couldn't be delivered this time. The backend accepts exactly these. */
-export const JOB_FAILURE_REASONS: { value: string; label: string; hint: string }[] = [
-  { value: "customer_unavailable", label: "Customer not there", hint: "Nobody at the address" },
-  { value: "customer_phone_unreachable", label: "Phone not answering", hint: "Called, no answer or switched off" },
-  { value: "wrong_address", label: "Wrong address", hint: "Can't find the place" },
-  { value: "customer_requested_later", label: "Customer asked for later", hint: "Wants another day or time" },
-  { value: "payment_issue", label: "Customer doesn't have the money", hint: "Will pay another time" },
-  { value: "other", label: "Something else", hint: "Write a note for the office" },
+export const JOB_FAILURE_REASONS: { value: string; label: string }[] = [
+  { value: "customer_unavailable", label: "Nobody is there" },
+  { value: "customer_phone_unreachable", label: "The phone is off" },
+  { value: "wrong_address", label: "I can't find the place" },
+  { value: "customer_requested_later", label: "They want another day" },
+  { value: "payment_issue", label: "They don't have the money" },
+  { value: "other", label: "Something else" },
 ];
-
-/**
- * Why the customer refused the whole basket.
- * fault "customer" = their choice → they pay the delivery fee on a cash order.
- * fault "shop"     = the shop's mistake → the customer pays nothing.
- */
-export const JOB_CANCEL_REASONS: { value: string; label: string; hint: string; fault: "customer" | "shop" }[] = [
-  { value: "customer_would_not_pay", label: "Won't pay", hint: "Doesn't want to pay for it", fault: "customer" },
-  { value: "customer_changed_mind", label: "Changed their mind", hint: "Doesn't want it any more", fault: "customer" },
-  { value: "wrong_item", label: "Wrong item or size", hint: "Not what they ordered", fault: "shop" },
-  { value: "item_damaged", label: "Item is damaged", hint: "Broken, torn or opened", fault: "shop" },
-  { value: "not_as_described", label: "Not as described", hint: "Different from the photos", fault: "shop" },
-  { value: "other", label: "Other reason", hint: "Write a note for the office", fault: "customer" },
-];
-
-export const reasonLabel = (value: string | null | undefined) =>
-  JOB_FAILURE_REASONS.find((r) => r.value === value)?.label ??
-  JOB_CANCEL_REASONS.find((r) => r.value === value)?.label ??
-  (value ? value.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()) : "");
 
 /** Trips still in the driver's hands (a cancelled trip still has to go back to the shops). */
 export const LIVE_JOB_STATUSES = ["ASSIGNED", "ON_THE_WAY", "FAILED", "CANCELLED"];
@@ -237,33 +187,11 @@ export async function getLiveJobs() {
   return jobs.sort((a, b) => (order[a.status] ?? 9) - (order[b.status] ?? 9));
 }
 
-/**
- * What the driver does next on this trip: the big words on every card.
- */
-export function nextStep(job: Job): { label: string } {
-  switch (job.status) {
-    case "ASSIGNED": {
-      const left = job.progress.shopCount - job.progress.collectedCount;
-      return { label: left > 0 ? `Collect from ${left} shop${left === 1 ? "" : "s"}` : "You have everything, go" };
-    }
-    case "ON_THE_WAY":
-      return { label: "Go to the customer" };
-    case "FAILED":
-      return { label: job.mustReturn ? "Take it back to the shops" : "Try again later" };
-    case "CANCELLED":
-      return { label: job.door ? (job.door.goodsWithDriver > 0 ? "Take it to the Bakhaar store" : "Refused, all is written down") : "Take it back to the shops" };
-    default:
-      return { label: jobStyle(job.status).label };
-  }
-}
-
 /** The day this trip finished, for "Done today". */
 export const finishedAt = (job: Job) =>
   job.timestamps.deliveredAt ?? job.timestamps.returnedAt ?? job.timestamps.cancelledAt ?? job.updatedAt;
 
 /* ── reads ──────────────────────────────────────────────────────────── */
-
-export const getJobDashboard = () => apiFetch<JobDashboard>("/delivery/jobs/dashboard");
 
 export const getJobs = (status?: string) =>
   apiFetch<Job[]>(`/delivery/jobs${status ? `?status=${encodeURIComponent(status)}` : ""}`);
@@ -301,30 +229,6 @@ export const uncollectStop = (jobId: string, stopId: string) =>
 
 /** Set off. Refused by the backend until every shop is ticked. */
 export const startJob = (jobId: string) => post(`/delivery/jobs/${jobId}/start`);
-
-/**
- * The door.
- *
- * `acceptedStopIds` is what the customer actually took. Anything left out
- * is refused: not delivered, not paid, and still in the driver's hands to
- * take back. The cash figure is worked out by the backend from the
- * accepted orders — never sent from here.
- */
-export const completeJob = (
-  jobId: string,
-  body: {
-    acceptedStopIds?: string[];
-    cashCollected?: boolean;
-    refusedReason?: string;
-    note?: string;
-    /** From uploadProofPhoto(). */
-    photoUrl?: string;
-  }
-) =>
-  post<ActionResult & { collected: number; deliveredShops: number; refusedShops: number; driverPay?: number }>(
-    `/delivery/jobs/${jobId}/deliver`,
-    body
-  );
 
 /** Nobody answered. Everything stays with the driver; they can try again. */
 export const failJob = (jobId: string, body: { reason: string; notes?: string }) =>
@@ -364,17 +268,6 @@ export function fileUrl(path: string | null | undefined) {
   if (/^https?:\/\//.test(path)) return path;
   return `${API_BASE.replace(/\/api\/v1\/?$/, "")}${path}`;
 }
-
-/**
- * The customer refused the whole basket. The sale is off.
- * feePaid: only for the customer's choice on a cash order — did they pay
- * the delivery fee? (true = the cash is in your hand, false = they refused.)
- */
-export const cancelJob = (jobId: string, body: { reason: string; notes?: string; feePaid?: boolean; photoUrl?: string }) =>
-  post<ActionResult & { fault: "customer" | "shop"; feeCollected: number; feeRefused: boolean; refundsQueued: number }>(
-    `/delivery/jobs/${jobId}/cancel`,
-    body
-  );
 
 /** The goods are back with the shops. */
 export const returnJob = (jobId: string, body?: { notes?: string }) =>

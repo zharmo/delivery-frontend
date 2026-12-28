@@ -28,13 +28,14 @@ nav {
   padding-bottom: max(14px, env(safe-area-inset-bottom));
 }
 
-@keyframes slide-up {
-  from { transform: translateY(100%); }
-  to { transform: translateY(0); }
+/* The circles while the driver waits for a trip. */
+@keyframes breathe {
+  0%, 100% { transform: scale(0.92); }
+  50% { transform: scale(1.06); }
 }
-.animate-sheet {
-  animation: slide-up 0.22s ease-out both;
+.animate-breathe {
+  animation: breathe 3.2s ease-in-out infinite;
 }
 @media (prefers-reduced-motion: reduce) {
-  .animate-sheet { animation: none; }
+  .animate-breathe { animation: none; }
 }

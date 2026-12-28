@@ -3,13 +3,17 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Phone } from "lucide-react";
 import { ApiError, getToken, markPaused } from "@/lib/api";
 import { login } from "@/lib/driver";
 import { telHref } from "@/lib/format";
 import { useOffice } from "@/lib/office";
-import { Button, INPUT, InlineError } from "@/components/ui";
+import { T } from "@/lib/lang";
+import { Big, Huge, Screen, Wrong } from "@/components/kit";
+import LanguageButton from "@/components/LanguageButton";
 import LogoIcon from "@/components/LogoIcon";
+
+const FIELD = "min-w-0 flex-1 bg-transparent px-5 py-4 text-[20px] font-bold text-ink outline-none";
+const BOX = "flex items-center rounded-[22px] bg-white focus-within:ring-4 focus-within:ring-accent";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -18,7 +22,7 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
 
   useEffect(() => {
     if (getToken()) router.replace("/dashboard");
@@ -26,45 +30,34 @@ export default function LoginPage() {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!email.trim() || !password) return setError("Write your email and your password.");
-    setError(null);
+    if (!email.trim() || !password) return setErr(T("Write your email and your password."));
+    setErr(null);
     setBusy(true);
     try {
       await login(email.trim(), password);
       router.replace("/dashboard");
-    } catch (err) {
+    } catch (e) {
       setBusy(false);
-      const status = err instanceof ApiError ? err.status : -1;
-      if (status === 403 && /suspend/i.test((err as ApiError).message)) {
+      const status = e instanceof ApiError ? e.status : -1;
+      if (status === 403 && /suspend/i.test((e as ApiError).message)) {
         markPaused();
         return router.replace("/paused");
       }
-      setError(status === 401 || status === 400 ? "The email or the password is not right." : err instanceof ApiError ? err.message : "Something went wrong. Try again.");
+      setErr(T(status === 401 || status === 400 ? "The email or the password is not right." : e instanceof ApiError ? e.message : "Something went wrong. Try again."));
     }
   }
 
   return (
-    <form onSubmit={submit} noValidate className="flex min-h-screen flex-col justify-center px-4 py-10 sm:px-6">
-      <LogoIcon size={64} />
-      <h1 className="mt-6 text-[48px] font-extrabold leading-[0.96] tracking-[-0.055em] max-[359px]:text-[40px]">Bakhaar Driver</h1>
-      <div className="mt-8 space-y-5">
-        <div>
-          <label htmlFor="email" className="mb-2 block text-[16px] font-bold">Email</label>
-          <input id="email" type="email" inputMode="email" autoComplete="username" autoCapitalize="none" spellCheck={false} className={INPUT} value={email} onChange={(e) => { setEmail(e.target.value); setError(null); }} />
-        </div>
-        <div>
-          <label htmlFor="password" className="mb-2 block text-[16px] font-bold">Password</label>
-          <span className="flex items-center rounded-[18px] bg-surface-sunken focus-within:ring-2 focus-within:ring-brand">
-            <input id="password" type={show ? "text" : "password"} autoComplete="current-password" autoCapitalize="none" spellCheck={false} className="min-w-0 flex-1 bg-transparent px-[18px] py-4 text-[17px] font-semibold outline-none" value={password} onChange={(e) => { setPassword(e.target.value); setError(null); }} />
-            <button type="button" aria-label={show ? "Hide password" : "Show password"} onClick={() => setShow(!show)} className="min-h-[56px] shrink-0 px-[18px] text-[16px] font-bold">{show ? "Hide" : "Show"}</button>
-          </span>
-        </div>
-        <InlineError message={error} />
-        <Button type="submit" loading={busy} className="w-full">Sign in</Button>
-      </div>
-      <div className="mt-8 text-center text-[17px] leading-relaxed text-ink-muted">Did you forget it? The office gives you a new one.
-        {office.phone && <Button href={telHref(office.phone)} variant="secondary" size="md" icon={Phone} className="mt-3 w-full">Call the office</Button>}
-      </div>
+    <form onSubmit={submit} noValidate>
+      <Screen tone="night" foot={<><Wrong>{err}</Wrong><Big type="submit" look="orange" busy={busy}>{T("Sign in")}</Big>
+        {office.phone ? <a href={telHref(office.phone)} className="mt-1 flex min-h-[52px] items-center justify-center px-3 py-2 text-center text-[18px] font-bold leading-tight">{T("No password? Call the office")}</a> : <p className="mt-1 flex min-h-[52px] items-center justify-center px-3 py-2 text-center text-[18px] font-bold leading-tight">{T("No password? Ask the office")}</p>}</>}>
+        <div className="mt-3 flex items-center justify-between gap-4"><LogoIcon size={56} /><div className="w-[220px] max-w-[70%]"><LanguageButton dark /></div></div>
+        <Huge max={62} className="mt-9 short:mt-3">{T("Hello, driver")}</Huge>
+        <label htmlFor="email" className="mb-2 mt-9 short:mt-3 block text-[18px] font-bold">{T("Email")}</label>
+        <span className={BOX}><input id="email" type="email" inputMode="email" autoComplete="username" autoCapitalize="none" spellCheck={false} className={FIELD} value={email} onChange={(e) => { setEmail(e.target.value); setErr(null); }} /></span>
+        <label htmlFor="password" className="mb-2 mt-5 block text-[18px] font-bold">{T("Password")}</label>
+        <span className={BOX}><input id="password" type={show ? "text" : "password"} autoComplete="current-password" autoCapitalize="none" spellCheck={false} className={FIELD} value={password} onChange={(e) => { setPassword(e.target.value); setErr(null); }} /><button type="button" onClick={() => setShow(!show)} className="min-h-[60px] shrink-0 px-5 text-[18px] font-extrabold text-ink">{show ? T("Hide") : T("Show")}</button></span>
+      </Screen>
     </form>
   );
 }

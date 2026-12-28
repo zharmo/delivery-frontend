@@ -11,19 +11,19 @@
 import { apiFetch } from "@/lib/api";
 
 export const REFUSED_REASONS = [
+  { value: "does_not_fit", label: "It doesn't fit" },
   { value: "changed_mind", label: "Changed their mind" },
-  { value: "does_not_fit", label: "Doesn't fit (right size sent)" },
   { value: "ordered_by_mistake", label: "Ordered by mistake" },
   { value: "wont_pay", label: "Won't pay for it" },
-  { value: "other", label: "Other reason" },
+  { value: "other", label: "Something else" },
 ] as const;
 
 export const FAULT_REASONS = [
   { value: "wrong_item", label: "Wrong item" },
   { value: "wrong_size_color", label: "Wrong size or colour" },
-  { value: "damaged", label: "Damaged or broken" },
-  { value: "not_as_described", label: "Not as described" },
-  { value: "missing", label: "Missing from the bag" },
+  { value: "damaged", label: "Broken" },
+  { value: "not_as_described", label: "Not like the picture" },
+  { value: "missing", label: "Not in the bag" },
 ] as const;
 
 export interface DoorLineInput {

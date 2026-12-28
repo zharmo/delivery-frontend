@@ -1,93 +1,146 @@
-// app/(app)/dashboard/page.tsx — Home: am I working, what do I do now, how much cash do I hold.
+// app/(app)/dashboard/page.tsx — Work. Three faces:
+//   off      one big orange button: Start
+//   waiting  no trip yet; the screen stays awake, so the phone can ring
+//   stops    everything to do, in order: now, then, then
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
-import { ArrowRight } from "lucide-react";
-import { errorText, getProfile, setAvailability, useAsync, type DutyStatus } from "@/lib/driver";
-import { getLiveJobs } from "@/lib/jobs";
-import { getEarnings, getPickups } from "@/lib/pickups";
+import { useEffect, useState } from "react";
+import { errorText, getProfile, setAvailability, useAsync } from "@/lib/driver";
+import { getLiveJobs, type Job } from "@/lib/jobs";
+import { getPickups, type Pickup } from "@/lib/pickups";
 import { getMyStoreItems } from "@/lib/door";
-import { useLiveRefresh } from "@/lib/live";
-import { firstName, money } from "@/lib/format";
-import { Button, ErrorState, Label, Page, Skeleton, TopBar, useToast } from "@/components/ui";
-import TripCard from "@/components/TripCard";
+import { readySound, useLiveRefresh } from "@/lib/live";
+import { firstName, longDateTime, money } from "@/lib/format";
+import { placeLines } from "@/lib/place";
+import { T } from "@/lib/lang";
+import { Big, Huge, Problem, Say, Screen, Tabs, Wait, Wrong } from "@/components/kit";
+import LogoIcon from "@/components/LogoIcon";
 
-async function loadHome() {
-  const [profile, jobs, earnings, pickups, store] = await Promise.all([getProfile(), getLiveJobs(), getEarnings(), getPickups(), getMyStoreItems().catch(() => null)]);
-  return { profile, jobs, earnings, store, pickups: pickups.filter((p) => p.status !== "DELIVERED" && p.status !== "CANCELLED") };
+interface Stop {
+  id: string;
+  href: string;
+  what: string;
+  name: string;
+  where: string;
+  go: string;
 }
 
-export default function HomePage() {
-  const { data, error, reload, refresh, setData } = useAsync(loadHome, []);
+function tripStop(j: Job): Stop {
+  const name = firstName(j.customer.name);
+  const at = { id: j.id, href: `/jobs/${j.id}` };
+  if (j.status === "ASSIGNED") {
+    const left = j.progress.shopCount - j.progress.collectedCount;
+    return { ...at, what: left > 1 ? T("Collect from {n} shops", { n: left }) : T("Collect from the shop"), name: (j.shopNames ?? []).join(", ") || j.jobNumber, where: T("Then to {name}", { name }), go: T("Go to the shop") };
+  }
+  if (j.status === "ON_THE_WAY") return { ...at, what: T("Bring it to"), name, where: placeLines(j.customer, j.destinationCity).big, go: T("Go to {name}", { name }) };
+  if (j.status === "FAILED" && !j.mustReturn) return { ...at, what: T("Try again"), name, where: j.retryAt ? longDateTime(j.retryAt) : placeLines(j.customer, j.destinationCity).big, go: T("Go to {name}", { name }) };
+  return { ...at, what: T("Take the bag back to"), name: (j.shopNames ?? []).join(", ") || j.jobNumber, where: name, go: T("Go to the shop") };
+}
+const returnStop = (p: Pickup): Stop => p.status === "PICKED_UP"
+  ? { id: p.id, href: `/pickups/${p.id}`, what: T("Give it to"), name: p.shop.name, where: p.shop.location ?? "", go: T("Go to the shop") }
+  : { id: p.id, href: `/pickups/${p.id}`, what: T("Collect a return from"), name: firstName(p.customer.name), where: placeLines(p.customer, p.customer.city).big, go: T("Go to {name}", { name: firstName(p.customer.name) }) };
+
+async function load() {
+  const [profile, jobs, pickups, store] = await Promise.all([getProfile(), getLiveJobs(), getPickups(), getMyStoreItems()]);
+  // A trip finished at the door has nothing left but its items for the store.
+  const trips = jobs.filter((j) => !(j.status === "CANCELLED" && j.door));
+  const live = pickups.filter((p) => p.status !== "DELIVERED" && p.status !== "CANCELLED");
+  const later = (j: Job) => j.status === "FAILED" && !j.mustReturn;
+  const stops = [...trips.filter((j) => !later(j)).map(tripStop), ...live.sort((a, b) => Number(b.status === "PICKED_UP") - Number(a.status === "PICKED_UP")).map(returnStop), ...trips.filter(later).map(tripStop)];
+  if (store.items.length) stops.push({ id: "store", href: "/store", what: store.items.length === 1 ? T("Bring back 1 item") : T("Bring back {n} items", { n: store.items.length }), name: T("Bakhaar store"), where: store.payWaiting > 0 ? T("You get {money}", { money: money(store.payWaiting) }) : "", go: T("Bakhaar store") });
+  return { profile, stops };
+}
+
+/** The phone doesn't sleep on this screen: a sleeping phone can't ring. */
+function useAwake(on: boolean) {
+  useEffect(() => {
+    if (!on || !("wakeLock" in navigator)) return;
+    let lock: WakeLockSentinel | null = null;
+    let live = true;
+    const go = () => {
+      if (document.visibilityState !== "visible") return;
+      navigator.wakeLock.request("screen").then((l) => { if (live) lock = l; else void l.release(); }).catch(() => undefined);
+    };
+    go();
+    document.addEventListener("visibilitychange", go);
+    return () => {
+      live = false;
+      document.removeEventListener("visibilitychange", go);
+      void lock?.release().catch(() => undefined);
+    };
+  }, [on]);
+}
+
+export default function WorkPage() {
+  const { data, error, reload, refresh, setData } = useAsync(load, []);
   useLiveRefresh(refresh);
   const [busy, setBusy] = useState(false);
-  const toast = useToast();
+  const [err, setErr] = useState<string | null>(null);
+  const off = data?.profile.status === "OFFLINE";
+  useAwake(!!data && !off && data.stops.length === 0);
 
-  async function duty(status: DutyStatus) {
+  async function duty(on: boolean) {
     if (!data) return;
+    if (on) readySound();
     setBusy(true);
+    setErr(null);
     try {
-      const r = await setAvailability(status);
+      const r = await setAvailability(on ? "ACTIVE" : "OFFLINE");
       setData({ ...data, profile: { ...data.profile, status: r.status } });
     } catch (e) {
-      toast.show(errorText(e), "danger");
+      setErr(T(errorText(e)));
     } finally {
       setBusy(false);
     }
   }
 
-  const status = data?.profile.status;
-  const working = status === "ACTIVE" || status === "BUSY";
-  const cash = data?.earnings.cash.toHandOver ?? 0;
-  const store = data?.store?.items.length ?? 0;
+  if (error && !data) return <Problem text={error} again={reload} foot={<Tabs />} />;
+  if (!data) return <Wait />;
 
+  if (!data.stops.length && off) return (
+    <Screen tone="night" foot={<div className="-mx-5 -mb-[max(18px,env(safe-area-inset-bottom))] rounded-t-[32px] bg-white px-5 pb-[max(14px,env(safe-area-inset-bottom))] pt-3"><Tabs /></div>}>
+      <span className="mt-4"><LogoIcon size={54} /></span>
+      <Huge max={58} className="mt-7 short:mt-3">{T("Hello, {name}. Ready to work?", { name: firstName(data.profile.name) })}</Huge>
+      <div className="flex min-h-[250px] flex-1 flex-col items-center justify-center gap-4 py-5">
+        <Wrong>{err}</Wrong>
+        <button type="button" onClick={() => duty(true)} disabled={busy} className="flex aspect-square w-[min(68vw,280px)] items-center justify-center rounded-full bg-accent p-4 text-[min(15vw,56px)] font-extrabold leading-none tracking-[-0.055em] text-ink disabled:opacity-70">{T("Start")}</button>
+      </div>
+    </Screen>
+  );
+
+  if (!data.stops.length) return (
+    <Screen tone="night" top={<header className="flex min-h-[52px] items-center justify-between gap-3"><b className="text-[19px] font-extrabold leading-tight">{T("You are working")}</b><button type="button" onClick={() => duty(false)} disabled={busy} className="min-h-[52px] rounded-full bg-[#1C513C] px-6 text-[18px] font-extrabold">{T("Stop")}</button></header>} foot={<div className="-mx-5 -mb-[max(18px,env(safe-area-inset-bottom))] rounded-t-[32px] bg-white px-5 pb-[max(14px,env(safe-area-inset-bottom))] pt-3"><Tabs /></div>}>
+      <div className="flex flex-1 flex-col items-center justify-center py-6 text-center">
+        <Wrong>{err}</Wrong>
+        <span aria-hidden="true" className="flex aspect-square w-[min(58vw,240px)] items-center justify-center rounded-full bg-[#1C513C]"><span className="animate-breathe flex h-[64%] w-[64%] items-center justify-center rounded-full bg-[#2B6A50]"><span className="h-[44%] w-[44%] rounded-full bg-accent" /></span></span>
+        <Huge max={54} className="mt-9 short:mt-3">{T("No trip yet")}</Huge>
+        <Say>{T("Keep the app open. It rings.")}</Say>
+      </div>
+    </Screen>
+  );
+
+  const [now, ...then] = data.stops;
   return (
-    <>
-      {toast.node}
-      <TopBar title={data ? `Hello, ${firstName(data.profile.name)}` : "Hello"} />
-      <Page>
-        {error && !data ? <ErrorState message={error} onRetry={reload} /> : !data ? <Skeleton rows={3} height={170} /> : (
-          <>
-            <button type="button" role="switch" aria-checked={working} disabled={busy} onClick={() => duty(working ? "OFFLINE" : "ACTIVE")} className={`flex min-h-[84px] w-full items-center justify-between gap-4 rounded-[24px] p-[18px] text-left disabled:opacity-70 ${status === "BUSY" ? "bg-accent-light" : working ? "bg-brand-light" : "bg-surface-sunken"}`}>
-              <span className="min-w-0"><b className="block text-[24px] font-extrabold leading-tight tracking-[-0.035em]">{status === "BUSY" ? "You are busy" : working ? "You are working" : "You are off"}</b><span className="mt-0.5 block text-[16px] leading-snug text-ink-soft">{status === "BUSY" ? "No new trips now. Change it in Me." : working ? "The office can give you trips." : "Press to start working."}</span></span>
-              <span aria-hidden="true" className={`relative h-10 w-[68px] shrink-0 rounded-full ${working ? "bg-brand" : "bg-[#A9B3AE]"}`}><span className={`absolute top-1 h-8 w-8 rounded-full bg-white transition-all motion-reduce:transition-none ${working ? "left-[32px]" : "left-1"}`} /></span>
-            </button>
-
-            {data.jobs.length > 0 ? (
-              <section className="mt-3">
-                <Label className="mb-3">Your trip now</Label>
-                <TripCard job={data.jobs[0]} big />
-                {data.jobs.length > 1 && <Button href="/jobs" variant="secondary" className="mt-3 w-full" iconRight={ArrowRight}>{data.jobs.length - 1} more trip{data.jobs.length === 2 ? "" : "s"}</Button>}
-              </section>
-            ) : (
-              <div className="rounded-[28px] bg-surface-sunken px-5 py-10 text-center">
-                <p className="text-[27px] font-extrabold leading-[1.1] tracking-[-0.04em]">No trip now</p>
-                <p className="mx-auto mt-2 max-w-[330px] text-[17px] leading-relaxed text-ink-muted">{working ? "Keep this app open. It rings when the office gives you a trip." : "Start working to get trips."}</p>
-              </div>
-            )}
-
-            {store > 0 && <Todo href="/store" color="bg-accent-soft" title="Bring items to the Bakhaar store" text={`${store} refused item${store === 1 ? "" : "s"} still with you${(data.store?.payWaiting ?? 0) > 0 ? `. You get ${money(data.store!.payWaiting)} after that.` : ""}`} />}
-            {data.pickups.length > 0 && <Todo href="/pickups" color="bg-brand-light" title={`${data.pickups.length} return${data.pickups.length === 1 ? "" : "s"} to collect`} text={data.earnings.pickupPay ? `You earn ${money(data.earnings.pickupPay)} for each.` : "From a customer to a shop."} />}
-
-            <div className="mt-2 grid grid-cols-2 gap-3 max-[339px]:grid-cols-1">
-              <Money href="/earnings" label="Cash to hand in" value={cash} color={cash > 0 ? "bg-accent-light" : "bg-surface-sunken"} />
-              <Money href="/earnings" label="You earned today" value={data.earnings.pay.today} color="bg-surface-sunken" />
-            </div>
-          </>
-        )}
-      </Page>
-    </>
+    <Screen foot={<><Wrong>{err}</Wrong><Big href={now.href} className="mb-2.5">{now.go}</Big><Tabs /></>}>
+      <div className="mt-2 flex items-center justify-between gap-3">
+        <Huge max={54}>{data.stops.length === 1 ? T("1 stop") : T("{n} stops", { n: data.stops.length })}</Huge>
+        {off && <button type="button" onClick={() => duty(true)} disabled={busy} className="min-h-[56px] shrink-0 rounded-full bg-accent px-6 text-[19px] font-extrabold">{T("Start")}</button>}
+      </div>
+      {off && <Say className="!mt-2 !text-[18px]">{T("You are off. Finish these. New trips come after you press Start.")}</Say>}
+      <ol className="mt-6 short:mt-3">
+        {[now, ...then].map((s, i) => (
+          <li key={s.id} className={`relative pl-11 ${i < then.length ? "pb-4" : ""}`}>
+            {i < then.length && <span className="absolute -bottom-6 left-3 top-8 w-1.5 bg-[#C9D3CD]" />}
+            <span className={`absolute left-0 top-6 h-[30px] w-[30px] rounded-full border-[6px] ${i === 0 ? "border-brand bg-accent" : "border-[#C9D3CD] bg-white"}`} />
+            <Link href={s.href} className={`block rounded-[28px] px-5 py-[18px] ${i === 0 ? "bg-brand-light" : "bg-surface-sunken"}`}>
+              <span className="block text-[17px] font-bold leading-snug">{s.what}</span>
+              <b className={`mt-0.5 block break-words font-extrabold leading-[1.08] tracking-[-0.045em] ${i === 0 ? "text-[32px] max-[359px]:text-[27px]" : "text-[24px]"}`}>{s.name}</b>
+              {s.where && <span className="mt-1 block break-words text-[17px] leading-snug">{s.where}</span>}
+            </Link>
+          </li>
+        ))}
+      </ol>
+    </Screen>
   );
 }
-
-const Todo = ({ href, color, title, text }: { href: string; color: string; title: string; text: string }) => (
-  <Link href={href} className={`flex items-center justify-between gap-4 rounded-[24px] p-[18px] ${color}`}>
-    <span className="min-w-0"><b className="block break-words text-[21px] font-extrabold leading-tight tracking-[-0.03em]">{title}</b><span className="mt-1 block text-[16px] leading-snug text-ink-soft">{text}</span></span>
-    <ArrowRight size={24} className="shrink-0" />
-  </Link>
-);
-
-const Money = ({ href, label, value, color }: { href: string; label: string; value: number; color: string }) => (
-  <Link href={href} className={`min-w-0 rounded-[24px] p-[18px] ${color}`}><span className="block text-[15px] font-bold leading-snug">{label}</span><b className={`mt-1 block font-extrabold leading-none tracking-[-0.045em] ${value >= 1000 ? "text-[23px]" : "text-[30px] max-[359px]:text-[26px]"}`}>{money(value)}</b></Link>
-);

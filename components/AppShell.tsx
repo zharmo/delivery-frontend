@@ -1,32 +1,26 @@
 // components/AppShell.tsx
 //
-// The signed-in frame: checks there is a sign-in, listens for news from the
-// office on every screen, and shows the five tabs. Detail screens hide the
-// tabs, so their own big button is at the bottom.
+// The signed-in frame: checks there is a sign-in and listens for news from
+// the office. New work rings; on the Work screen it opens by itself, during
+// a trip it is only a small orange line, so nobody loses their place.
 "use client";
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { ArrowRight, ClipboardList, Home, RotateCcw, User, Wallet, X } from "lucide-react";
+import { ArrowRight, X } from "lucide-react";
 import { getToken } from "@/lib/api";
-import type { DriverNotification } from "@/lib/driver";
+import { newsText, type DriverNotification } from "@/lib/driver";
 import { ring, useOfficeNews } from "@/lib/live";
-import { FullLoader } from "./ui";
-
-const TABS = [
-  { href: "/dashboard", label: "Home", icon: Home },
-  { href: "/jobs", label: "Trips", icon: ClipboardList },
-  { href: "/pickups", label: "Returns", icon: RotateCcw },
-  { href: "/earnings", label: "Money", icon: Wallet },
-  { href: "/profile", label: "Me", icon: User },
-];
+import { T } from "@/lib/lang";
+import { Wait } from "./kit";
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() ?? "/dashboard";
   const router = useRouter();
   const [ready, setReady] = useState(false);
   const [news, setNews] = useState<DriverNotification | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
 
   useEffect(() => {
     if (getToken()) setReady(true);
@@ -35,10 +29,16 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
   useOfficeNews(ready, (n) => {
     ring();
-    setNews(n);
+    if (n.link && (n.kind === "trip" || n.kind === "pickup") && window.location.pathname === "/dashboard") setOpen(n.link);
+    else setNews(n);
   });
+  useEffect(() => {
+    if (!open) return;
+    router.push(open);
+    setOpen(null);
+  }, [open, router]);
 
-  // The message goes away when the driver opens it, or after half a minute.
+  // The line goes away when the driver opens it, or after half a minute.
   useEffect(() => {
     if (!news) return;
     if (news.link === pathname) return setNews(null);
@@ -46,38 +46,24 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     return () => clearTimeout(t);
   }, [news, pathname]);
 
-  if (!ready) return <FullLoader />;
-
+  if (!ready) return <Wait />;
+  const x = news && newsText(news);
   return (
     <>
-      {news && (
-        <div role="alert" className="fixed left-1/2 top-0 z-[70] w-full max-w-[560px] -translate-x-1/2 p-3">
-          <div className="flex items-center gap-3 rounded-[24px] bg-accent p-3 pl-5 text-ink">
-            <div className="min-w-0 flex-1">
-              <b className="block break-words text-[20px] font-extrabold leading-tight tracking-[-0.03em]">{news.title}</b>
-              {news.body && <span className="mt-0.5 block break-words text-[15px] font-semibold leading-snug">{news.body}</span>}
+      {x && news && (
+        <>
+          <div role="alert" className="fixed left-1/2 top-0 z-[70] w-full max-w-[480px] -translate-x-1/2 px-3 pt-[max(12px,env(safe-area-inset-top))]">
+            <div className="flex min-h-[72px] items-center gap-2.5 rounded-[26px] border-[3px] border-ink bg-accent py-2 pl-5 pr-2 text-ink">
+              <span className="min-w-0 flex-1"><b className="block break-words text-[20px] font-extrabold leading-tight tracking-[-0.03em]">{x.title}</b>{x.body && <span className="block break-words text-[16px] font-bold leading-snug">{x.body}</span>}</span>
+              {news.link && <Link href={news.link} onClick={() => setNews(null)} aria-label={T("Open")} className="flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-full bg-ink text-white"><ArrowRight size={26} strokeWidth={2.8} /></Link>}
+              <button type="button" onClick={() => setNews(null)} aria-label={T("Close")} className="flex h-[52px] w-11 shrink-0 items-center justify-center"><X size={25} strokeWidth={2.8} /></button>
             </div>
-            {news.link && <Link href={news.link} onClick={() => setNews(null)} aria-label="Open" className="flex h-[54px] w-[54px] shrink-0 items-center justify-center rounded-full bg-brand text-white"><ArrowRight size={24} /></Link>}
-            <button type="button" onClick={() => setNews(null)} aria-label="Close" className="flex h-11 w-9 shrink-0 items-center justify-center"><X size={21} /></button>
           </div>
-        </div>
+          {/* room for the line, so it doesn't cover the top of the screen */}
+          <div className="h-[92px]" />
+        </>
       )}
-      {/* room for the message, so it doesn't cover the top of the screen */}
-      {news && <div className="h-[92px]" />}
       {children}
-      {TABS.some((t) => t.href === pathname) && (
-        <nav aria-label="Main" className="pb-safe fixed bottom-0 left-1/2 z-40 grid w-full max-w-[560px] -translate-x-1/2 grid-cols-5 border-t-2 border-line-soft bg-white px-1 pt-2">
-          {TABS.map((t) => {
-            const on = pathname === t.href;
-            return (
-              <Link key={t.href} href={t.href} aria-current={on ? "page" : undefined} className="flex min-h-[56px] flex-col items-center gap-1 text-[14px] font-bold">
-                <span className={`flex h-9 w-[54px] items-center justify-center rounded-full ${on ? "bg-brand-light" : ""}`}><t.icon size={22} strokeWidth={on ? 2.5 : 2} /></span>
-                {t.label}
-              </Link>
-            );
-          })}
-        </nav>
-      )}
     </>
   );
 }

@@ -1,10 +1,14 @@
 // lib/format.ts
+import { T } from "@/lib/lang";
 //
 // Money, dates and links — one place, so every screen says them the same way.
 
 /** "$12.50" */
 export const money = (v: number | null | undefined) =>
   `$${Number(v ?? 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+/** "$72", or "$12.50" when there are cents: for the very big amounts. */
+export const cash = (v: number | null | undefined) => money(v).replace(/\.00$/, "");
 
 /**
  * Dates from the API come as ISO ("2026-10-02T11:03:11.120Z") or as
@@ -64,8 +68,8 @@ export function dayHeading(key: string) {
   const label = date.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
   const today = dayKey(new Date());
   const yest = dayKey(new Date(Date.now() - 86_400_000));
-  if (key === today) return `Today, ${label}`;
-  if (key === yest) return `Yesterday, ${label}`;
+  if (key === today) return T("Today");
+  if (key === yest) return T("Yesterday");
   return label;
 }
 
@@ -74,17 +78,11 @@ export function ago(v: string | null | undefined) {
   const d = toDate(v);
   if (!d) return "";
   const mins = Math.max(0, Math.round((Date.now() - d.getTime()) / 60000));
-  if (mins < 1) return "just now";
-  if (mins < 60) return `${mins}m ago`;
+  if (mins < 1) return T("just now");
+  if (mins < 60) return T("{n} min ago", { n: mins });
   const h = Math.round(mins / 60);
-  if (h < 24) return `${h}h ago`;
-  return `${Math.round(h / 24)}d ago`;
-}
-
-/** "Good morning" by the phone's clock. */
-export function greeting() {
-  const h = new Date().getHours();
-  return h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
+  if (h < 24) return T("{n} h ago", { n: h });
+  return T("{n} days ago", { n: Math.round(h / 24) });
 }
 
 /** "Bashir Yusuf" → "BY" */
@@ -100,7 +98,7 @@ export function initials(name: string | null | undefined) {
   );
 }
 
-export const firstName = (name: string | null | undefined) => String(name ?? "").split(/\s+/)[0] || "there";
+export const firstName = (name: string | null | undefined) => String(name ?? "").split(/\s+/)[0] || "…";
 
 /** tel: link (spaces and dashes removed). */
 export const telHref = (phone: string | null | undefined) => (phone ? `tel:${phone.replace(/[^\d+]/g, "")}` : undefined);

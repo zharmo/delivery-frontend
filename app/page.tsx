@@ -4,12 +4,12 @@
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { getToken } from "@/lib/api";
-import { FullLoader } from "@/components/ui";
+import { Wait } from "@/components/kit";
 
 export default function IndexPage() {
   const router = useRouter();
   useEffect(() => {
     router.replace(getToken() ? "/dashboard" : "/login");
   }, [router]);
-  return <FullLoader label="Opening Bakhaar Delivery…" />;
+  return <Wait />;
 }
